@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <!-- Petal 0deg -->
+  <ellipse cx="50" cy="28" rx="16" ry="22" transform="rotate(0, 50, 28)" fill="#C4B0E8"/>
+  <!-- Petal 72deg -->
+  <ellipse cx="70.9" cy="41.6" rx="16" ry="22" transform="rotate(72, 70.9, 41.6)" fill="#C4B0E8"/>
+  <!-- Petal 144deg -->
+  <ellipse cx="63.4" cy="64.3" rx="16" ry="22" transform="rotate(144, 63.4, 64.3)" fill="#C4B0E8"/>
+  <!-- Petal 216deg -->
+  <ellipse cx="36.6" cy="64.3" rx="16" ry="22" transform="rotate(216, 36.6, 64.3)" fill="#C4B0E8"/>
+  <!-- Petal 288deg -->
+  <ellipse cx="29.1" cy="41.6" rx="16" ry="22" transform="rotate(288, 29.1, 41.6)" fill="#C4B0E8"/>
+  <!-- Center -->
+  <circle cx="50" cy="50" r="16" fill="#F2A7BC"/>
+</svg>

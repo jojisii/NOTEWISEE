@@ -1,98 +1,85 @@
 require("dotenv").config();
 const express = require("express");
 const cors    = require("cors");
-const fs      = require("fs");
-const path    = require("path");
+const { Pool } = require("pg");
 
-const app     = express();
-const PORT    = 3001;
-const DB_PATH = path.join(__dirname, "notewise-data.json");
+const app  = express();
+const PORT = 3001;
 
-// ─── JSON-файл как локальная база данных ────────────────────────────────────
-// Все данные хранятся в notewise-data.json рядом с server.js.
-// Файл никуда не отправляется — он на устройстве пользователя.
+// Подключение к PostgreSQL 
+const pool = new Pool({
+  host:     process.env.DB_HOST     || "localhost",
+  port:     Number(process.env.DB_PORT) || 5433,
+  database: process.env.DB_NAME     || "notewise",
+  user:     process.env.DB_USER     || "notewise",
+  password: process.env.DB_PASSWORD || "notewise_pass",
+});
 
-function readDB() {
-  try {
-    return JSON.parse(fs.readFileSync(DB_PATH, "utf-8"));
-  } catch {
-    return { notes: [], chat: [] };
-  }
-}
-
-function writeDB(data) {
-  fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), "utf-8");
-}
-
-// ─── Middleware ──────────────────────────────────────────────────────────────
+// Middleware 
 app.use(cors({ origin: "http://localhost:3000" }));
 app.use(express.json());
 
-// ─── Notes CRUD ─────────────────────────────────────────────────────────────
+// Notes CRUD 
 
-// Получить все заметки
-app.get("/api/notes", (req, res) => {
-  const db = readDB();
-  res.json(db.notes);
+// Получить все заметки (новые — первыми)
+app.get("/api/notes", async (req, res) => {
+  const { rows } = await pool.query("SELECT * FROM notes ORDER BY id DESC");
+  res.json(rows);
 });
 
 // Создать заметку
-app.post("/api/notes", (req, res) => {
-  const db   = readDB();
-  const note = req.body;
-  db.notes.unshift(note);          // новые заметки — в начало списка
-  writeDB(db);
+app.post("/api/notes", async (req, res) => {
+  const { id, title, body, tag, date, starred } = req.body;
+  await pool.query(
+    "INSERT INTO notes (id, title, body, tag, date, starred) VALUES ($1,$2,$3,$4,$5,$6)",
+    [id, title, body, tag || "общее", date, starred ?? false]
+  );
   res.json({ ok: true });
 });
 
 // Обновить заметку (редактирование, избранное)
-app.put("/api/notes/:id", (req, res) => {
-  const db      = readDB();
-  const id      = Number(req.params.id);
-  const updated = req.body;
-  db.notes      = db.notes.map(n => n.id === id ? { ...n, ...updated } : n);
-  writeDB(db);
+app.put("/api/notes/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  const { title, body, tag, starred } = req.body;
+  await pool.query(
+    "UPDATE notes SET title=$1, body=$2, tag=$3, starred=$4 WHERE id=$5",
+    [title, body, tag, starred, id]
+  );
   res.json({ ok: true });
 });
 
 // Удалить заметку
-app.delete("/api/notes/:id", (req, res) => {
-  const db = readDB();
+app.delete("/api/notes/:id", async (req, res) => {
   const id = Number(req.params.id);
-  db.notes = db.notes.filter(n => n.id !== id);
-  writeDB(db);
+  await pool.query("DELETE FROM notes WHERE id=$1", [id]);
   res.json({ ok: true });
 });
 
-// ─── Chat history ────────────────────────────────────────────────────────────
+// Chat history 
 
 // Получить историю чата
-app.get("/api/chat", (req, res) => {
-  const db = readDB();
-  res.json(db.chat);
+app.get("/api/chat", async (req, res) => {
+  const { rows } = await pool.query("SELECT role, content, sources FROM chat ORDER BY id ASC");
+  res.json(rows);
 });
 
 // Добавить сообщение в историю
-app.post("/api/chat/message", (req, res) => {
-  const db  = readDB();
-  const msg = req.body;
-  db.chat.push(msg);
-  writeDB(db);
+app.post("/api/chat/message", async (req, res) => {
+  const { role, content, sources } = req.body;
+  await pool.query(
+    "INSERT INTO chat (role, content, sources) VALUES ($1,$2,$3)",
+    [role, content, sources ?? []]
+  );
   res.json({ ok: true });
 });
 
 // Очистить историю чата
-app.delete("/api/chat", (req, res) => {
-  const db = readDB();
-  db.chat  = [];
-  writeDB(db);
+app.delete("/api/chat", async (req, res) => {
+  await pool.query("DELETE FROM chat");
   res.json({ ok: true });
 });
 
-// ─── Groq API proxy ──────────────────────────────────────────────────────────
-// Ключ хранится в .env и никогда не попадает в браузер.
-// Фронтенд не знает ключ — он отправляет запрос сюда, сервер добавляет ключ.
-
+//  Groq API proxy 
 app.post("/api/groq", async (req, res) => {
   const key = process.env.GROQ_API_KEY;
   if (!key) {
@@ -114,9 +101,15 @@ app.post("/api/groq", async (req, res) => {
   }
 });
 
-// ─── Старт ───────────────────────────────────────────────────────────────────
-app.listen(PORT, () => {
-  console.log(`✦ NoteWise backend  →  http://localhost:${PORT}`);
-  console.log(`  Данные хранятся в: ${DB_PATH}`);
-  console.log(`  API-ключ: ${process.env.GROQ_API_KEY ? "загружен ✓" : "НЕ НАЙДЕН — проверьте .env ✗"}`);
+// Старт 
+app.listen(PORT, async () => {
+  try {
+    await pool.query("SELECT 1");
+    console.log(`✦ NoteWise backend  →  http://localhost:${PORT}`);
+    console.log(`  База данных: PostgreSQL ${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.DB_NAME} ✓`);
+    console.log(`  API-ключ: ${process.env.GROQ_API_KEY ? "загружен ✓" : "НЕ НАЙДЕН — проверьте .env ✗"}`);
+  } catch (e) {
+    console.error("✗ Не удалось подключиться к PostgreSQL:", e.message);
+    process.exit(1);
+  }
 });
